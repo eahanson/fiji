@@ -61,15 +61,17 @@ function processJPEG(inPath, outPath, c1Path) {
 
     // --- Extract red signal as its own PNG (C1) ---
     // For each input pixel, compute R - max(G, B) (clipped to [0, 255]) and
-    // place that value directly in the R channel of a fresh RGB output, with
-    // G and B at zero. Gray pixels (R=G=B) and pure blue pixels (B>R) cancel
-    // to ~0 -> black; only true red excess survives -> red. Done pixel by
-    // pixel to bypass the Red LUT + RGB Color path, whose display-range
-    // auto-stretching kept washing the noise floor red.
+    // place that value in the R channel of a fresh RGB output (G=B=0). Gray
+    // pixels (R=G=B) and blue-dominant pixels (B>R) cancel to 0 -> black;
+    // only true red excess survives. Then auto-stretch the result so the
+    // brightest 0.35% of non-zero pixels saturate to full red — same shape
+    // as Enhance Contrast saturated=0.35 in processCZI.
     w = getWidth();
     h = getHeight();
+    n = w * h;
 
-    signal = newArray(w * h);
+    signal = newArray(n);
+    hist = newArray(256);
     for (y = 0; y < h; y++) {
         for (x = 0; x < w; x++) {
             v = getPixel(x, y);
@@ -81,13 +83,40 @@ function processJPEG(inPath, outPath, c1Path) {
             d = r - m;
             if (d < 0) d = 0;
             signal[y * w + x] = d;
+            hist[d] += 1;
         }
+    }
+
+    // Find the saturation threshold: walk down from 255 until the running
+    // tally covers 0.35% of the non-zero signal pixels.
+    nNonZero = n - hist[0];
+    topVal = 1;
+    if (nNonZero > 0) {
+        target = nNonZero * 0.0035;
+        if (target < 1) target = 1;
+        accum = 0;
+        for (i = 255; i >= 1; i--) {
+            accum += hist[i];
+            if (accum >= target) {
+                topVal = i;
+                break;
+            }
+        }
+        if (topVal < 1) topVal = 1;
+    }
+
+    // Pre-compute the 256-entry scaling lookup so the write pass stays tight.
+    lut = newArray(256);
+    for (i = 0; i < 256; i++) {
+        s = i * 255 / topVal;
+        if (s > 255) s = 255;
+        lut[i] = floor(s);
     }
 
     newImage("c1_out", "RGB black", w, h, 1);
     for (y = 0; y < h; y++) {
         for (x = 0; x < w; x++) {
-            setPixel(x, y, signal[y * w + x] << 16);
+            setPixel(x, y, lut[signal[y * w + x]] << 16);
         }
     }
     saveAs("PNG", c1Path);
