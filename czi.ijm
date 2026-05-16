@@ -1,32 +1,46 @@
-// --- Single-file CZI → 3-color PNG ---
-inputPath  = "/Users/erik/Downloads/czi/20XgD1_1_041426_1.czi";
-outputPath = "/Users/erik/Downloads/czi/output.png";
+inputDir  = getDirectory("Input folder");
+outputDir = getDirectory("Output folder");
+list = getFileList(inputDir);
 
-// 1. Open the CZI as a composite hyperstack
-run("Bio-Formats Importer",
-    "open=[" + inputPath + "] " +
-    "color_mode=Composite " +
-    "view=Hyperstack " +
-    "stack_order=XYCZT");
-
-// 2. If it's a z-stack, max-project (drop this block if you don't want that)
-Stack.getDimensions(w, h, channels, slices, frames);
-if (slices > 1) {
-    run("Z Project...", "projection=[Max Intensity]");
+setBatchMode(true);
+for (i = 0; i < list.length; i++) {
+    if (endsWith(toLowerCase(list[i]), ".czi")) {
+        name = list[i];
+        if (lengthOf(name) > 11) {
+            stem    = substring(name, 7, lengthOf(name) - 4);
+            outName = "3col" + stem + ".png";
+            c1Name  = "C1-"  + stem + ".png";
+            processOne(inputDir + name, outputDir + outName, outputDir + c1Name);
+        }
+    }
 }
+setBatchMode(false);
 
-// 3. Assign a color to each channel and auto-contrast
-luts = newArray("Red", "Green", "Blue");           // or "Magenta","Cyan","Yellow"
-for (c = 1; c <= channels && c <= luts.length; c++) {
-    Stack.setChannel(c);
-    run(luts[c-1]);
-    run("Enhance Contrast", "saturated=0.35");      // tweak or replace with setMinAndMax()
+function processOne(inPath, outPath, c1Path) {
+    run("Bio-Formats Importer",
+        "open=[" + inPath + "] color_mode=Composite view=Hyperstack stack_order=XYCZT");
+    Stack.getDimensions(w, h, channels, slices, frames);
+    if (slices > 1) run("Z Project...", "projection=[Max Intensity]");
+
+    origID = getImageID();
+
+    // --- Extract channel 1 as its own PNG ---
+    run("Duplicate...", "duplicate channels=1");
+    run("Red");
+    run("Enhance Contrast", "saturated=0.35");
+    run("RGB Color");
+    saveAs("PNG", c1Path);
+    close();
+
+    // --- Back to the original for the 3-color composite ---
+    selectImage(origID);
+    luts = newArray("Red", "Green", "Blue");
+    for (c = 1; c <= channels && c <= luts.length; c++) {
+        Stack.setChannel(c);
+        run(luts[c-1]);
+        run("Enhance Contrast", "saturated=0.35");
+    }
+    run("RGB Color");
+    saveAs("PNG", outPath);
+    close("*");
 }
-
-// 4. Flatten the composite to a single RGB image
-Stack.setDisplayMode("composite");
-run("RGB Color");
-
-// 5. Save as PNG and clean up
-saveAs("PNG", outputPath);
-close("*");
