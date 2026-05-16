@@ -139,6 +139,30 @@ function processJPEG(inPath, outPath, c1Path) {
         "create");
 
     run("RGB Color");
+
+    // Draw the cleaned red signal on top via alpha blending so red stays
+    // visible above gray/green/blue at the same pixel. The 4-channel additive
+    // merge alone can wash red out where another channel is also bright;
+    // here, redI scales the blend from base (redI=0) toward pure red
+    // (redI=255), making the red layer effectively the topmost one.
+    for (y = 0; y < h; y++) {
+        for (x = 0; x < w; x++) {
+            redI = lut[signal[y * w + x]];
+            if (redI > 0) {
+                v = getPixel(x, y);
+                rr = (v >> 16) & 0xFF;
+                gg = (v >> 8) & 0xFF;
+                bb = v & 0xFF;
+                inv = 255 - redI;
+                outR = floor((rr * inv + 255 * redI) / 255);
+                outG = floor((gg * inv) / 255);
+                outB = floor((bb * inv) / 255);
+                if (outR > 255) outR = 255;
+                setPixel(x, y, (outR << 16) | (outG << 8) | outB);
+            }
+        }
+    }
+
     saveAs("PNG", outPath);
     close("*");
 }
