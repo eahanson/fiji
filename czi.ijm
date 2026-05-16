@@ -59,21 +59,34 @@ function processJPEG(inPath, outPath, c1Path) {
     open(inPath);
     origID = getImageID();
 
-    // --- Extract red channel as its own PNG ---
-    run("Duplicate...", "title=split_me");
+    // --- Extract red channel as its own PNG (C1) ---
+    run("Duplicate...", "title=for_c1");
     run("Split Channels");
-    selectWindow("split_me (green)");
-    close();
-    selectWindow("split_me (blue)");
-    close();
-    selectWindow("split_me (red)");
+    selectWindow("for_c1 (green)"); close();
+    selectWindow("for_c1 (blue)");  close();
+    selectWindow("for_c1 (red)");
     run("Red");
     run("RGB Color");
     saveAs("PNG", c1Path);
     close();
 
-    // --- Save original RGB as the 3col PNG ---
+    // --- Build 4-channel composite: red, green, blue, gray ---
     selectImage(origID);
+    run("Duplicate...", "title=split_me");
+    run("Split Channels");                          // -> split_me (red), (green), (blue)
+
+    selectImage(origID);
+    run("Duplicate...", "title=gray_channel");
+    run("8-bit");                                   // RGB -> luminance grayscale
+
+    run("Merge Channels...",
+        "c1=[split_me (red)] " +
+        "c2=[split_me (green)] " +
+        "c3=[split_me (blue)] " +
+        "c4=gray_channel " +
+        "create");
+
+    run("RGB Color");
     saveAs("PNG", outPath);
     close("*");
 }
