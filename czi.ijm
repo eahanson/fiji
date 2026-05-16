@@ -4,19 +4,29 @@ list = getFileList(inputDir);
 
 setBatchMode(true);
 for (i = 0; i < list.length; i++) {
-    if (endsWith(toLowerCase(list[i]), ".czi")) {
-        name = list[i];
+    lname = toLowerCase(list[i]);
+    name  = list[i];
+
+    if (endsWith(lname, ".czi")) {
         if (lengthOf(name) > 11) {
             stem    = substring(name, 7, lengthOf(name) - 4);
             outName = "3col" + stem + ".png";
             c1Name  = "C1-"  + stem + ".png";
-            processOne(inputDir + name, outputDir + outName, outputDir + c1Name);
+            processCZI(inputDir + name, outputDir + outName, outputDir + c1Name);
+        }
+    }
+    else if (endsWith(lname, "_overlay.jpg")) {
+        if (lengthOf(name) > 19) {
+            stem    = substring(name, 7, lengthOf(name) - 12);
+            outName = "3col" + stem + "_overlay.png";
+            c1Name  = "C1-"  + stem + "_overlay.png";
+            processJPEG(inputDir + name, outputDir + outName, outputDir + c1Name);
         }
     }
 }
 setBatchMode(false);
 
-function processOne(inPath, outPath, c1Path) {
+function processCZI(inPath, outPath, c1Path) {
     run("Bio-Formats Importer",
         "open=[" + inPath + "] color_mode=Composite view=Hyperstack stack_order=XYCZT");
     Stack.getDimensions(w, h, channels, slices, frames);
@@ -41,6 +51,29 @@ function processOne(inPath, outPath, c1Path) {
         run("Enhance Contrast", "saturated=0.35");
     }
     run("RGB Color");
+    saveAs("PNG", outPath);
+    close("*");
+}
+
+function processJPEG(inPath, outPath, c1Path) {
+    open(inPath);
+    origID = getImageID();
+
+    // --- Extract red channel as its own PNG ---
+    run("Duplicate...", "title=split_me");
+    run("Split Channels");
+    selectWindow("split_me (green)");
+    close();
+    selectWindow("split_me (blue)");
+    close();
+    selectWindow("split_me (red)");
+    run("Red");
+    run("RGB Color");
+    saveAs("PNG", c1Path);
+    close();
+
+    // --- Save original RGB as the 3col PNG ---
+    selectImage(origID);
     saveAs("PNG", outPath);
     close("*");
 }
