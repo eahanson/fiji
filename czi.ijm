@@ -59,14 +59,37 @@ function processJPEG(inPath, outPath, c1Path) {
     open(inPath);
     origID = getImageID();
 
-    // --- Extract red channel as its own PNG (C1) ---
-    run("Duplicate...", "title=for_c1");
-    run("Split Channels");
-    selectWindow("for_c1 (green)"); close();
-    selectWindow("for_c1 (blue)");  close();
-    selectWindow("for_c1 (red)");
-    run("Red");
-    run("RGB Color");
+    // --- Extract red signal as its own PNG (C1) ---
+    // For each input pixel, compute R - max(G, B) (clipped to [0, 255]) and
+    // place that value directly in the R channel of a fresh RGB output, with
+    // G and B at zero. Gray pixels (R=G=B) and pure blue pixels (B>R) cancel
+    // to ~0 -> black; only true red excess survives -> red. Done pixel by
+    // pixel to bypass the Red LUT + RGB Color path, whose display-range
+    // auto-stretching kept washing the noise floor red.
+    w = getWidth();
+    h = getHeight();
+
+    signal = newArray(w * h);
+    for (y = 0; y < h; y++) {
+        for (x = 0; x < w; x++) {
+            v = getPixel(x, y);
+            r = (v >> 16) & 0xFF;
+            g = (v >> 8) & 0xFF;
+            b = v & 0xFF;
+            m = g;
+            if (b > m) m = b;
+            d = r - m;
+            if (d < 0) d = 0;
+            signal[y * w + x] = d;
+        }
+    }
+
+    newImage("c1_out", "RGB black", w, h, 1);
+    for (y = 0; y < h; y++) {
+        for (x = 0; x < w; x++) {
+            setPixel(x, y, signal[y * w + x] << 16);
+        }
+    }
     saveAs("PNG", c1Path);
     close();
 
